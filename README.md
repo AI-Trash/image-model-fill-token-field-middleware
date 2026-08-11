@@ -1,4 +1,4 @@
-# image-model-fill-token-field-middleware
+# image-token-filler
 
 AGPL-3.0 reverse-proxy middleware for native Gemini API traffic from Gemini 3.1 Flash Image. It fills a missing `usageMetadata.candidatesTokensDetails` `IMAGE` entry so billing software such as Sub2API can price generated images as image output instead of text output.
 
@@ -26,14 +26,14 @@ For a supported response, the middleware counts non-empty `inlineData` or `inlin
 
 `generationConfig.imageConfig.imageSize` and snake-case equivalents are supported. Supported models default to `1K` when the size is absent. Inferred image tokens are capped at a positive `candidatesTokenCount`.
 
-Non-streaming JSON and SSE are supported. SSE uses a bounded per-event buffer, tracks image parts for the request, de-duplicates cumulative chunks, and adds the field only to the terminal usage-bearing event. Identity, gzip, and deflate request/response bodies are handled correctly; unsupported content encodings pass through unchanged.
+Non-streaming JSON and SSE are supported. Direct Gemini payloads and CPA/Antigravity payloads wrapped below a top-level `response` field are both recognized. SSE uses a bounded per-event buffer, tracks image parts for the request, de-duplicates cumulative chunks, and adds the field only to the terminal usage-bearing event. Identity, gzip, and deflate request/response bodies are handled correctly; unsupported content encodings pass through unchanged.
 
 ## Run
 
 ```sh
 export UPSTREAM_BASE_URL="https://generativelanguage.googleapis.com"
 export UPSTREAM_API_KEY="your-gemini-key" # optional if callers provide x-goog-api-key
-go run ./cmd/image-model-fill-token-field-middleware
+go run ./cmd/image-token-filler
 ```
 
 The listener defaults to `:8080`. Health checks are available at `GET /healthz`.
@@ -41,8 +41,73 @@ The listener defaults to `:8080`. Health checks are available at `GET /healthz`.
 ```sh
 docker run --rm -p 8080:8080 \
   -e UPSTREAM_BASE_URL="http://cliproxyapi:8317" \
-  ghcr.io/ai-trash/image-model-fill-token-field-middleware:latest
+  ghcr.io/ai-trash/image-token-filler:latest
 ```
+
+## Docker Compose: Sub2API → image-token-filler → CPA → Antigravity
+
+Add `image-token-filler` between the existing Sub2API and CPA services. The example below shows the relevant services and network wiring; keep the database, Redis, CPA credentials, and Sub2API environment from your existing Compose deployment.
+
+```yaml
+services:
+  sub2api:
+    image: weishaw/sub2api:latest
+    depends_on:
+      image-token-filler:
+        condition: service_healthy
+    networks:
+      - ai-proxy
+
+  image-token-filler:
+    image: ghcr.io/ai-trash/image-token-filler:latest
+    restart: unless-stopped
+    environment:
+      LISTEN_ADDR: ":8080"
+      UPSTREAM_BASE_URL: "http://cpa:8317"
+      LOG_LEVEL: "info"
+    expose:
+      - "8080"
+    depends_on:
+      - cpa
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    networks:
+      - ai-proxy
+
+  cpa:
+    image: ${CLI_PROXY_IMAGE:-eceasy/cli-proxy-api:latest}
+    restart: unless-stopped
+    expose:
+      - "8317"
+    volumes:
+      - ./cpa/config.yaml:/CLIProxyAPI/config.yaml:ro
+      - ./cpa/auths:/root/.cli-proxy-api
+    networks:
+      - ai-proxy
+
+networks:
+  ai-proxy:
+```
+
+Then configure the Gemini account or channel in Sub2API as follows:
+
+1. Set its base URL to `http://image-token-filler:8080`. Do not point Sub2API directly at `http://cpa:8317`.
+2. Keep the native endpoint path `/v1beta/models/{model}:generateContent` or `/v1beta/models/{model}:streamGenerateContent`.
+3. Configure the Antigravity account in CPA normally. The filler forwards the unchanged request to CPA, then fills the returned Gemini usage detail.
+
+The expected request logs are:
+
+```json
+{"level":"INFO","msg":"request eligibility evaluated","method":"POST","path":"/v1beta/models/gemini-3.1-flash-image:streamGenerateContent","eligible":true}
+{"level":"INFO","msg":"upstream response received","status":200,"content_type":"text/event-stream","eligible":true}
+{"level":"INFO","msg":"response fill completed","changed":true,"transport":"sse","usage_events":1}
+```
+
+`eligible:false` means the method, path, or model did not match. `changed:false` means the response had no detectable image, no usable usage metadata, or already contained an `IMAGE` detail.
 
 ## Placement
 
@@ -93,11 +158,11 @@ Logs deliberately omit API keys, authorization values, prompts, query values, an
 ```sh
 go vet ./...
 go test -race -shuffle=on -count=1 ./...
-go build -trimpath -o bin/image-model-fill-token-field-middleware ./cmd/image-model-fill-token-field-middleware
-docker build -t image-model-fill-token-field-middleware:local .
+go build -trimpath -o bin/image-token-filler ./cmd/image-token-filler
+docker build -t image-token-filler:local .
 ```
 
-GitHub Actions validates Go and the container on pull requests and `main`. Pushes to `main` and `v*` tags publish `linux/amd64` and `linux/arm64` images to `ghcr.io/ai-trash/image-model-fill-token-field-middleware` with `latest`, branch, semantic-version, and SHA tags as applicable.
+GitHub Actions validates Go and the container on pull requests and `main`. Pushes to `main` and `v*` tags publish `linux/amd64` and `linux/arm64` images to `ghcr.io/ai-trash/image-token-filler` with `latest`, branch, semantic-version, and SHA tags as applicable.
 
 ## Sources
 
