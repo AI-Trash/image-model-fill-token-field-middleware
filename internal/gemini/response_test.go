@@ -78,6 +78,7 @@ func TestAugmentResponse_counts_multiple_images_and_caps_to_candidate_total(t *t
 	}
 	var decoded struct {
 		UsageMetadata struct {
+			CandidatesTokenCount    int64 `json:"candidatesTokenCount"`
 			CandidatesTokensDetails []struct {
 				TokenCount int64 `json:"tokenCount"`
 			} `json:"candidatesTokensDetails"`
@@ -88,6 +89,9 @@ func TestAugmentResponse_counts_multiple_images_and_caps_to_candidate_total(t *t
 	}
 	if decoded.UsageMetadata.CandidatesTokensDetails[0].TokenCount != 2000 {
 		t.Fatalf("token count = %d, want capped 2000", decoded.UsageMetadata.CandidatesTokensDetails[0].TokenCount)
+	}
+	if decoded.UsageMetadata.CandidatesTokenCount != 2000 {
+		t.Fatalf("candidate total = %d, want unchanged 2000", decoded.UsageMetadata.CandidatesTokenCount)
 	}
 }
 
@@ -118,6 +122,53 @@ func TestAugmentResponse_leaves_malformed_and_non_image_payloads_unchanged(t *te
 			}
 			if string(actual) != string(test.response) {
 				t.Fatal("expected upstream JSON bytes to be preserved")
+			}
+		})
+	}
+}
+
+func TestAugmentResponse_uses_mixed_field_forms_without_overwriting_existing_image_detail(t *testing.T) {
+	tests := []struct {
+		name        string
+		response    []byte
+		wantChanged bool
+	}{
+		{
+			name: "snake inline data after empty camel inline data",
+			response: []byte(`{
+				"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":""},"inline_data":{"mime_type":"image/png","data":"aW1hZ2U="}}]}}],
+				"usageMetadata":{"candidatesTokenCount":1120}
+			}`),
+			wantChanged: true,
+		},
+		{
+			name: "snake image detail alongside camel detail list",
+			response: []byte(`{
+				"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"aW1hZ2U="}}]}}],
+				"usageMetadata":{"candidatesTokenCount":1120,"candidatesTokensDetails":[],"candidates_tokens_details":[{"modality":"IMAGE","token_count":99}]}
+			}`),
+			wantChanged: false,
+		},
+		{
+			name: "malformed alternate detail list",
+			response: []byte(`{
+				"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"aW1hZ2U="}}]}}],
+				"usageMetadata":{"candidatesTokenCount":1120,"candidatesTokensDetails":[],"candidates_tokens_details":{}}
+			}`),
+			wantChanged: false,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// When
+			actual, changed := augmentResponse(test.response, imageTokens1K)
+
+			// Then
+			if changed != test.wantChanged {
+				t.Fatalf("changed = %t, want %t", changed, test.wantChanged)
+			}
+			if !test.wantChanged && string(actual) != string(test.response) {
+				t.Fatal("expected existing IMAGE detail to remain untouched")
 			}
 		})
 	}
