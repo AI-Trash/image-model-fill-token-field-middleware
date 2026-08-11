@@ -39,7 +39,8 @@ func augmentResponseForImageCount(response []byte, imageCount, perImageTokens in
 	if json.Unmarshal(response, &root) != nil {
 		return response, false
 	}
-	usageKey, usage, found := selectUsageMetadata(root)
+	target, wrapped := nestedResponseObject(root)
+	usageKey, usage, found := selectUsageMetadata(target)
 	if !found {
 		return response, false
 	}
@@ -67,12 +68,31 @@ func augmentResponseForImageCount(response []byte, imageCount, perImageTokens in
 	if err != nil {
 		return response, false
 	}
-	root[usageKey] = updatedUsage
+	target[usageKey] = updatedUsage
+	if wrapped {
+		wrappedResponse, err := json.Marshal(target)
+		if err != nil {
+			return response, false
+		}
+		root["response"] = wrappedResponse
+	}
 	updatedResponse, err := json.Marshal(root)
 	if err != nil {
 		return response, false
 	}
 	return updatedResponse, true
+}
+
+func nestedResponseObject(root responseObject) (responseObject, bool) {
+	raw, found := root["response"]
+	if !found {
+		return root, false
+	}
+	var nested responseObject
+	if json.Unmarshal(raw, &nested) != nil {
+		return root, false
+	}
+	return nested, true
 }
 
 func selectUsageMetadata(root responseObject) (string, responseObject, bool) {

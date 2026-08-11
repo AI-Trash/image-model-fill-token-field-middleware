@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/filler"
+	"github.com/AI-Trash/image-token-filler/internal/filler"
 )
 
 type sseTransformer struct {
@@ -21,6 +21,8 @@ type sseTransformer struct {
 	pending        []byte
 	frame          bytes.Buffer
 	passingThrough bool
+	changed        bool
+	usageEvents    int
 }
 
 func (handler *Handler) copyStreamingResponse(
@@ -57,6 +59,13 @@ func (handler *Handler) copyStreamingResponse(
 	}
 	if err := transformer.copy(); err != nil {
 		handler.logger.Warn("transform upstream stream failed", slog.Any("err", err))
+	} else {
+		handler.logger.Info(
+			"response fill completed",
+			slog.Bool("changed", transformer.changed),
+			slog.String("transport", "sse"),
+			slog.Int("usage_events", transformer.usageEvents),
+		)
 	}
 	if err := closeOutput(); err != nil {
 		handler.logger.Warn("close downstream stream encoder failed", slog.Any("err", err))
@@ -159,13 +168,14 @@ func (transformer *sseTransformer) processFrame(frame []byte) error {
 		return fmt.Errorf("observe SSE response: %w", err)
 	}
 	if observation.UsageBearing {
+		transformer.usageEvents++
 		if err := transformer.writePending(false); err != nil {
 			return err
 		}
 		transformer.pending = frame
 		return nil
 	}
-	if err := transformer.writePending(false); err != nil {
+	if err := transformer.writePending(observation.Terminal); err != nil {
 		return err
 	}
 	return transformer.write(frame)
@@ -204,6 +214,7 @@ func (transformer *sseTransformer) rewriteTerminalUsage(frame []byte) []byte {
 	if err != nil || !changed {
 		return frame
 	}
+	transformer.changed = true
 	rewritten := make([]byte, 0, len(frame)-len(payload)+len(updated))
 	rewritten = append(rewritten, frame[:start]...)
 	rewritten = append(rewritten, updated...)

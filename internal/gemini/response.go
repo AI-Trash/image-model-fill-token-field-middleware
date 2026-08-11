@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/filler"
+	"github.com/AI-Trash/image-token-filler/internal/filler"
 )
 
 type responsePayload struct {
@@ -14,8 +14,9 @@ type responsePayload struct {
 }
 
 type responseCandidate struct {
-	Index   *int            `json:"index"`
-	Content responseContent `json:"content"`
+	Index        *int            `json:"index"`
+	Content      responseContent `json:"content"`
+	FinishReason string          `json:"finishReason"`
 }
 
 type responseContent struct {
@@ -73,7 +74,10 @@ func (observer *StreamObserver) Observe(response []byte) {
 
 func (observer responseObserver) Observe(response []byte) (filler.ResponseObservation, error) {
 	observer.stream.Observe(response)
-	return filler.ResponseObservation{UsageBearing: usageMetadataPresent(response)}, nil
+	return filler.ResponseObservation{
+		UsageBearing: usageMetadataPresent(response),
+		Terminal:     terminalResponse(response),
+	}, nil
 }
 
 func (observer responseObserver) FillMissing(response []byte) ([]byte, bool, error) {
@@ -99,7 +103,8 @@ func countImageParts(response []byte) int64 {
 
 func imageParts(response []byte) []outputImage {
 	var payload responsePayload
-	if json.Unmarshal(response, &payload) != nil {
+	root, ok := responseObjectRoot(response)
+	if !ok || json.Unmarshal(root, &payload) != nil {
 		return nil
 	}
 
@@ -138,8 +143,12 @@ func (part responsePart) imageData() (inlineData, bool) {
 }
 
 func usageMetadataPresent(response []byte) bool {
+	rootBytes, ok := responseObjectRoot(response)
+	if !ok {
+		return false
+	}
 	var root responseObject
-	if json.Unmarshal(response, &root) != nil {
+	if json.Unmarshal(rootBytes, &root) != nil {
 		return false
 	}
 	for _, key := range []string{"usageMetadata", "usage_metadata"} {
@@ -153,4 +162,37 @@ func usageMetadataPresent(response []byte) bool {
 		}
 	}
 	return false
+}
+
+func terminalResponse(response []byte) bool {
+	root, ok := responseObjectRoot(response)
+	if !ok {
+		return false
+	}
+	var payload responsePayload
+	if json.Unmarshal(root, &payload) != nil {
+		return false
+	}
+	for _, candidate := range payload.Candidates {
+		if strings.TrimSpace(candidate.FinishReason) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func responseObjectRoot(response []byte) ([]byte, bool) {
+	var root responseObject
+	if json.Unmarshal(response, &root) != nil {
+		return nil, false
+	}
+	raw, found := root["response"]
+	if !found {
+		return response, true
+	}
+	var nested responseObject
+	if json.Unmarshal(raw, &nested) != nil {
+		return response, true
+	}
+	return raw, true
 }

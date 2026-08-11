@@ -15,6 +15,7 @@ type RequestContext interface {
 
 type ResponseObservation struct {
 	UsageBearing bool
+	Terminal     bool
 }
 
 type ResponseObserver interface {

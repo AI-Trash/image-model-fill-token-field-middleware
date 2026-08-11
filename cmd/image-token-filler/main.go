@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/app"
+	"github.com/AI-Trash/image-token-filler/internal/app"
 )
 
 func main() {

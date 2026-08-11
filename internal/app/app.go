@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/config"
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/filler"
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/gemini"
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/obs"
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/proxy"
+	"github.com/AI-Trash/image-token-filler/internal/config"
+	"github.com/AI-Trash/image-token-filler/internal/filler"
+	"github.com/AI-Trash/image-token-filler/internal/gemini"
+	"github.com/AI-Trash/image-token-filler/internal/obs"
+	"github.com/AI-Trash/image-token-filler/internal/proxy"
 )
 
 func Run(ctx context.Context) error {

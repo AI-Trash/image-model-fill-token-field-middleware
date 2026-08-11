@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/filler"
+	"github.com/AI-Trash/image-token-filler/internal/filler"
 )
 
 type contentEncoding string
@@ -82,6 +82,7 @@ func (handler *Handler) copyJSONResponse(
 		return
 	}
 	if !changed {
+		handler.logger.Info("response fill completed", slog.Bool("changed", false), slog.String("transport", "json"))
 		handler.writeBufferedResponse(writer, response, body, false)
 		return
 	}
@@ -90,6 +91,7 @@ func (handler *Handler) copyJSONResponse(
 		handler.writeBufferedResponse(writer, response, body, false)
 		return
 	}
+	handler.logger.Info("response fill completed", slog.Bool("changed", true), slog.String("transport", "json"))
 	handler.writeBufferedResponse(writer, response, encoded, true)
 }
 

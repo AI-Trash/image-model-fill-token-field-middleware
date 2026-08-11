@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/filler"
+	"github.com/AI-Trash/image-token-filler/internal/filler"
 )
 
 type modelFiller struct {

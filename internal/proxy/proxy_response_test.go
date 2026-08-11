@@ -10,9 +10,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/config"
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/filler"
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/gemini"
+	"github.com/AI-Trash/image-token-filler/internal/config"
+	"github.com/AI-Trash/image-token-filler/internal/filler"
+	"github.com/AI-Trash/image-token-filler/internal/gemini"
 )
 
 func TestHandler_fills_missing_image_detail_for_stable_and_preview_models(t *testing.T) {
@@ -217,6 +217,10 @@ func (reader *failingReader) Read(destination []byte) (int, error) {
 }
 
 func handlerForUpstream(t *testing.T, upstream http.HandlerFunc) *Handler {
+	return handlerForUpstreamWithLogger(t, slog.New(slog.DiscardHandler), upstream)
+}
+
+func handlerForUpstreamWithLogger(t *testing.T, logger *slog.Logger, upstream http.HandlerFunc) *Handler {
 	t.Helper()
 	server := httptest.NewServer(upstream)
 	t.Cleanup(server.Close)
@@ -224,7 +228,7 @@ func handlerForUpstream(t *testing.T, upstream http.HandlerFunc) *Handler {
 	proxyConfig.UpstreamBaseURL = server.URL
 	handler, err := New(
 		proxyConfig,
-		slog.New(slog.DiscardHandler),
+		logger,
 		filler.NewRegistry(gemini.NewFillers()...),
 	)
 	if err != nil {

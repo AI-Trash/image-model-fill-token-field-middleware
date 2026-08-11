@@ -11,8 +11,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/config"
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/filler"
+	"github.com/AI-Trash/image-token-filler/internal/config"
+	"github.com/AI-Trash/image-token-filler/internal/filler"
 )
 
 var errBodyTooLarge = errors.New("body exceeds configured limit")
@@ -77,6 +77,13 @@ func (handler *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 	}
 
 	observer, eligible := handler.requestObserver(request, body)
+	handler.logger.InfoContext(
+		request.Context(),
+		"request eligibility evaluated",
+		slog.String("method", request.Method),
+		slog.String("path", request.URL.Path),
+		slog.Bool("eligible", eligible),
+	)
 	upstreamRequest, err := handler.newUpstreamRequest(request, body)
 	if err != nil {
 		handler.logger.ErrorContext(
@@ -97,6 +104,13 @@ func (handler *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 		http.Error(writer, "bad gateway", http.StatusBadGateway)
 		return
 	}
+	handler.logger.InfoContext(
+		request.Context(),
+		"upstream response received",
+		slog.Int("status", upstreamResponse.StatusCode),
+		slog.String("content_type", upstreamResponse.Header.Get("Content-Type")),
+		slog.Bool("eligible", eligible),
+	)
 
 	if eligible && upstreamResponse.StatusCode >= http.StatusOK && upstreamResponse.StatusCode < http.StatusMultipleChoices && isEventStream(upstreamResponse.Header) {
 		handler.copyStreamingResponse(writer, upstreamResponse, observer)

@@ -1,3 +1,3 @@
-module github.com/AI-Trash/image-model-fill-token-field-middleware
+module github.com/AI-Trash/image-token-filler
 
 go 1.24
