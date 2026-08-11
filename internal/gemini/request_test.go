@@ -81,3 +81,45 @@ func TestInspectRequest_rejects_unrelated_models_and_malformed_json(t *testing.T
 		})
 	}
 }
+
+func TestInspectRequest_reads_mixed_image_config_field_forms(t *testing.T) {
+	// Given
+	body := []byte(`{"generationConfig":{"imageConfig":{"imageSize":""},"image_config":{"image_size":"4K"}}}`)
+
+	// When
+	metadata, ok := InspectRequest("/v1beta/models/gemini-3.1-flash-image:generateContent", body)
+
+	// Then
+	if !ok || metadata.PerImageTokens() != imageTokens4K {
+		t.Fatalf("metadata = %#v, ok = %t", metadata, ok)
+	}
+}
+
+func TestNativeModelFromPath_accepts_only_exact_native_model_routes(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"direct model", "/v1beta/models/gemini-3.1-flash-image:generateContent", true},
+		{"provider-prefixed model", "/v1beta/models/providers/google/models/gemini-3.1-flash-image:streamGenerateContent", true},
+		{"unrelated route", "/v1beta/arbitrary/models/gemini-3.1-flash-image:generateContent", false},
+		{"uppercase model", "/v1beta/models/GEMINI-3.1-FLASH-IMAGE:generateContent", false},
+		{"trailing slash", "/v1beta/models/gemini-3.1-flash-image/:generateContent", false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// Given
+			path := test.path
+
+			// When
+			model, _, ok := nativeModelFromPath(path)
+			ok = ok && isSupportedModel(model)
+
+			// Then
+			if ok != test.want {
+				t.Fatalf("match = %t, want %t", ok, test.want)
+			}
+		})
+	}
+}

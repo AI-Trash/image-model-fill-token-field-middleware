@@ -62,21 +62,28 @@ func nativeModelFromPath(path string) (string, bool, bool) {
 		return "", false, false
 	}
 
-	const modelsMarker = "/models/"
-	modelIndex := strings.LastIndex(pathWithoutAction, modelsMarker)
-	if modelIndex < 0 || !strings.Contains(pathWithoutAction[:modelIndex+1], "/v1beta/") {
+	const modelsPrefix = "/v1beta/models/"
+	if !strings.HasPrefix(pathWithoutAction, modelsPrefix) {
 		return "", false, false
 	}
 
-	modelPath, err := url.PathUnescape(pathWithoutAction[modelIndex+len(modelsMarker):])
+	modelPath, err := url.PathUnescape(strings.TrimPrefix(pathWithoutAction, modelsPrefix))
 	if err != nil {
 		return "", false, false
 	}
-	segments := strings.Split(strings.Trim(modelPath, "/"), "/")
+	if modelPath == "" || strings.HasPrefix(modelPath, "/") || strings.HasSuffix(modelPath, "/") {
+		return "", false, false
+	}
+	segments := strings.Split(modelPath, "/")
 	if len(segments) == 0 || segments[len(segments)-1] == "" {
 		return "", false, false
 	}
-	return strings.ToLower(segments[len(segments)-1]), streaming, true
+	for _, segment := range segments {
+		if segment == "" {
+			return "", false, false
+		}
+	}
+	return segments[len(segments)-1], streaming, true
 }
 
 func trimNativeAction(path string) (string, bool, bool) {
@@ -94,25 +101,25 @@ func isSupportedModel(model string) bool {
 }
 
 func (payload requestPayload) requestedImageSize() string {
-	config := payload.GenerationConfig
-	if config == nil {
-		config = payload.GenerationConfigSnake
+	configs := []*generationConfig{payload.GenerationConfig, payload.GenerationConfigSnake}
+	for _, config := range configs {
+		if config == nil {
+			continue
+		}
+		imageConfigs := []*imageConfig{config.ImageConfig, config.ImageConfigSnake}
+		for _, imageConfig := range imageConfigs {
+			if imageConfig == nil {
+				continue
+			}
+			if imageConfig.ImageSize != "" {
+				return imageConfig.ImageSize
+			}
+			if imageConfig.ImageSizeSnake != "" {
+				return imageConfig.ImageSizeSnake
+			}
+		}
 	}
-	if config == nil {
-		return ""
-	}
-
-	imageConfig := config.ImageConfig
-	if imageConfig == nil {
-		imageConfig = config.ImageConfigSnake
-	}
-	if imageConfig == nil {
-		return ""
-	}
-	if imageConfig.ImageSize != "" {
-		return imageConfig.ImageSize
-	}
-	return imageConfig.ImageSizeSnake
+	return ""
 }
 
 func imageTokensForSize(imageSize string) int64 {
