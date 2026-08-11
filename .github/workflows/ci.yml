@@ -28,6 +28,6 @@ jobs:
       - name: Test with race detector
         run: go test -race -shuffle=on -count=1 ./...
       - name: Build
-        run: go build -trimpath -o /tmp/image-model-fill-token-field-middleware ./cmd/image-model-fill-token-field-middleware
+        run: go build -trimpath -o /tmp/image-token-filler ./cmd/image-token-filler
       - name: Build container
-        run: docker build --tag image-model-fill-token-field-middleware:ci .
+        run: docker build --tag image-token-filler:ci .
