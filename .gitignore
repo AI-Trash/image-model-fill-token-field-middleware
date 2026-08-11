@@ -8,3 +8,4 @@ coverage.out
 .env.local
 *.pem
 *.key
+image-model-fill-token-field-middleware

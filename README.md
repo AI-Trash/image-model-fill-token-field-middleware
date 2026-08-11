@@ -11,6 +11,10 @@ Only native `:generateContent` and `:streamGenerateContent` requests for these m
 
 Provider-prefixed paths are accepted when their final model segment is one of those exact names, for example `providers/google/models/gemini-3.1-flash-image`. All other models, routes, methods, query strings, bodies, authentication headers, status codes, and response bodies pass through unchanged.
 
+## Architecture
+
+The transport depends on a provider-neutral `Filler` registry. A filler matches and parses request context, creates a response observer, reports usage-bearing response events, and fills only missing modality details. The proxy does not know Gemini JSON paths or token constants, so future providers can be added by registering another filler without changing HTTP forwarding or SSE framing.
+
 For a supported response, the middleware counts non-empty `inlineData` or `inline_data` parts whose MIME type starts with `image/`. It never overwrites an upstream `IMAGE` detail. New details use the documented Gemini 3.1 Flash Image output schedule:
 
 | Requested `imageSize` | Tokens per output image |
@@ -61,6 +65,10 @@ Place this service in front of the native Gemini endpoint exposed by Antigravity
 
 Configure Sub2API's native Gemini upstream/base URL to point at this middleware. Configure this middleware's `UPSTREAM_BASE_URL` to the existing CLIProxyAPI or Antigravity endpoint. Sub2API receives the unchanged output totals plus an `IMAGE` candidate detail and can populate `image_output_tokens` at its configured image-output price.
 
+### Billing invariant
+
+This middleware never increases or recomputes `candidatesTokenCount`, `thoughtsTokenCount`, `totalTokenCount`, or any other total. It only adds a missing `IMAGE` element to `usageMetadata.candidatesTokensDetails`, capped at the positive `candidatesTokenCount` when present. Sub2API computes ordinary output as total output minus image output, so this detail reclassifies existing output tokens as image output and does not duplicate billing.
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -85,7 +93,7 @@ Logs deliberately omit API keys, authorization values, prompts, query values, an
 ```sh
 go vet ./...
 go test -race -shuffle=on -count=1 ./...
-go build -trimpath ./cmd/image-model-fill-token-field-middleware
+go build -trimpath -o bin/image-model-fill-token-field-middleware ./cmd/image-model-fill-token-field-middleware
 docker build -t image-model-fill-token-field-middleware:local .
 ```
 
