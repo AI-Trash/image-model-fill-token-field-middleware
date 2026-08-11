@@ -9,7 +9,6 @@ linters:
     - bodyclose
     - errcheck
     - errorlint
-    - gofumpt
     - gosec
     - sloglint
     - staticcheck
