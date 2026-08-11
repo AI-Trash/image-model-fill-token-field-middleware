@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+          cache: true
+      - uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.1.6
+      - name: Vet
+        run: go vet ./...
+      - name: Lint
+        run: golangci-lint run ./...
+      - name: Test with race detector
+        run: go test -race -shuffle=on -count=1 ./...
+      - name: Build
+        run: go build -trimpath ./cmd/image-model-fill-token-field-middleware
+      - name: Build container
+        run: docker build --tag image-model-fill-token-field-middleware:ci .
