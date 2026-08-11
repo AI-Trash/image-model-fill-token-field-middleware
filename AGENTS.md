@@ -5,8 +5,8 @@ Go HTTP reverse proxy for Gemini 3.1 Flash Image token-detail normalization.
 ## Commands
 - `go vet ./...`
 - `go test -race -shuffle=on -count=1 ./...`
-- `go build -trimpath -o bin/image-model-fill-token-field-middleware ./cmd/image-model-fill-token-field-middleware`
-- `docker build -t image-model-fill-token-field-middleware:local .`
+- `go build -trimpath -o bin/image-token-filler ./cmd/image-token-filler`
+- `docker build -t image-token-filler:local .`
 
 ## Architecture
 - `cmd/` contains the process entrypoint.
