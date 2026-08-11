@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/gemini"
+	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/filler"
 )
 
 type contentEncoding string
@@ -41,10 +41,15 @@ func (handler *Handler) copyRawResponse(writer http.ResponseWriter, response *ht
 	}
 }
 
-func (handler *Handler) copyJSONResponse(writer http.ResponseWriter, response *http.Response, perImageTokens int64) {
+func (handler *Handler) copyJSONResponse(
+	writer http.ResponseWriter,
+	response *http.Response,
+	observer filler.ResponseObserver,
+) {
 	body, overflow, err := readBodyWithOverflow(response.Body, handler.config.MaxResponseBodyBytes)
 	if err != nil {
 		handler.logger.Warn("read upstream response failed", slog.Any("err", err))
+		handler.writePartialResponse(writer, response, body)
 		return
 	}
 	if overflow {
@@ -65,9 +70,17 @@ func (handler *Handler) copyJSONResponse(writer http.ResponseWriter, response *h
 		handler.writeBufferedResponse(writer, response, body, false)
 		return
 	}
-	observer := gemini.NewStreamObserver()
-	observer.Observe(decoded)
-	updated, changed := observer.AugmentTerminalUsage(decoded, perImageTokens)
+	if _, err := observer.Observe(decoded); err != nil {
+		handler.logger.Warn("observe upstream response failed", slog.Any("err", err))
+		handler.writeBufferedResponse(writer, response, body, false)
+		return
+	}
+	updated, changed, err := observer.FillMissing(decoded)
+	if err != nil {
+		handler.logger.Warn("fill upstream response details failed", slog.Any("err", err))
+		handler.writeBufferedResponse(writer, response, body, false)
+		return
+	}
 	if !changed {
 		handler.writeBufferedResponse(writer, response, body, false)
 		return
@@ -78,6 +91,15 @@ func (handler *Handler) copyJSONResponse(writer http.ResponseWriter, response *h
 		return
 	}
 	handler.writeBufferedResponse(writer, response, encoded, true)
+}
+
+func (handler *Handler) writePartialResponse(writer http.ResponseWriter, response *http.Response, body []byte) {
+	writeResponseHeaders(writer.Header(), response.Header)
+	writer.Header().Del("Content-Length")
+	writer.WriteHeader(response.StatusCode)
+	if _, err := writer.Write(body); err != nil {
+		handler.logger.Warn("write partial upstream response failed", slog.Any("err", err))
+	}
 }
 
 func (handler *Handler) writeBufferedResponse(
@@ -99,7 +121,7 @@ func (handler *Handler) writeBufferedResponse(
 func readBodyWithOverflow(body io.Reader, limit int64) ([]byte, bool, error) {
 	data, err := io.ReadAll(io.LimitReader(body, limit+1))
 	if err != nil {
-		return nil, false, fmt.Errorf("read body: %w", err)
+		return data, false, fmt.Errorf("read body: %w", err)
 	}
 	return data, int64(len(data)) > limit, nil
 }

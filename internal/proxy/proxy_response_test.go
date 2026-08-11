@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/config"
+	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/filler"
+	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/gemini"
 )
 
 func TestHandler_fills_missing_image_detail_for_stable_and_preview_models(t *testing.T) {
@@ -104,6 +107,31 @@ func TestHandler_passes_unrelated_models_through_with_request_data(t *testing.T)
 	}
 }
 
+func TestHandler_passes_non_post_supported_model_requests_through(t *testing.T) {
+	// Given
+	upstreamBody := []byte(`{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"aW1hZ2U="}}]}}],"usageMetadata":{"candidatesTokenCount":1120}}`)
+	handler := handlerForUpstream(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet {
+			t.Errorf("method = %s, want GET", request.Method)
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, err := writer.Write(upstreamBody)
+		if err != nil {
+			t.Errorf("write upstream response: %v", err)
+		}
+	})
+	request := httptest.NewRequest(http.MethodGet, "/v1beta/models/gemini-3.1-flash-image:generateContent", nil)
+	recorder := httptest.NewRecorder()
+
+	// When
+	handler.ServeHTTP(recorder, request)
+
+	// Then
+	if !bytes.Equal(recorder.Body.Bytes(), upstreamBody) {
+		t.Fatal("expected non-POST response bytes to pass through unchanged")
+	}
+}
+
 func TestHandler_preserves_upstream_image_details_and_error_responses(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -149,13 +177,56 @@ func TestHandler_preserves_upstream_image_details_and_error_responses(t *testing
 	}
 }
 
-func handlerForUpstream(t *testing.T, upstream http.HandlerFunc) http.Handler {
+func TestHandler_writes_upstream_status_when_buffered_response_read_fails(t *testing.T) {
+	// Given
+	handler := handlerForUpstream(t, func(http.ResponseWriter, *http.Request) {})
+	response := &http.Response{
+		StatusCode: http.StatusBadGateway,
+		Header:     http.Header{"Content-Type": []string{"application/json"}, "Content-Length": []string{"100"}},
+		Body:       io.NopCloser(&failingReader{data: []byte(`{"partial":true}`)}),
+	}
+	recorder := httptest.NewRecorder()
+
+	// When
+	handler.copyJSONResponse(recorder, response, gemini.NewResponseObserver(1120))
+
+	// Then
+	if recorder.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadGateway)
+	}
+	if !bytes.Equal(recorder.Body.Bytes(), []byte(`{"partial":true}`)) {
+		t.Fatalf("body = %q", recorder.Body.Bytes())
+	}
+	if recorder.Header().Get("Content-Length") != "" {
+		t.Fatal("expected partial response to remove stale content length")
+	}
+}
+
+type failingReader struct {
+	data []byte
+	read bool
+}
+
+func (reader *failingReader) Read(destination []byte) (int, error) {
+	if reader.read {
+		return 0, errors.New("upstream read failed")
+	}
+	reader.read = true
+	count := copy(destination, reader.data)
+	return count, nil
+}
+
+func handlerForUpstream(t *testing.T, upstream http.HandlerFunc) *Handler {
 	t.Helper()
 	server := httptest.NewServer(upstream)
 	t.Cleanup(server.Close)
 	proxyConfig := config.Default()
 	proxyConfig.UpstreamBaseURL = server.URL
-	handler, err := New(proxyConfig, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler, err := New(
+		proxyConfig,
+		slog.New(slog.DiscardHandler),
+		filler.NewRegistry(gemini.NewFillers()...),
+	)
 	if err != nil {
 		t.Fatalf("create proxy: %v", err)
 	}

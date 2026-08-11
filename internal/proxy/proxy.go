@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/config"
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/gemini"
+	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/filler"
 )
 
 var errBodyTooLarge = errors.New("body exceeds configured limit")
@@ -22,9 +22,10 @@ type Handler struct {
 	client  *http.Client
 	config  config.Config
 	logger  *slog.Logger
+	fillers *filler.Registry
 }
 
-func New(proxyConfig config.Config, logger *slog.Logger) (*Handler, error) {
+func New(proxyConfig config.Config, logger *slog.Logger, fillers *filler.Registry) (*Handler, error) {
 	baseURL, err := url.Parse(proxyConfig.UpstreamBaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse upstream base URL: %w", err)
@@ -57,8 +58,9 @@ func New(proxyConfig config.Config, logger *slog.Logger) (*Handler, error) {
 				return http.ErrUseLastResponse
 			},
 		},
-		config: proxyConfig,
-		logger: logger,
+		config:  proxyConfig,
+		logger:  logger,
+		fillers: fillers,
 	}, nil
 }
 
@@ -74,22 +76,30 @@ func (handler *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 
-	metadata, eligible := handler.requestMetadata(request, body)
+	observer, eligible := handler.requestObserver(request, body)
 	upstreamRequest, err := handler.newUpstreamRequest(request, body)
 	if err != nil {
-		handler.logger.ErrorContext(request.Context(), "create upstream request failed", slog.Any("err", err))
+		handler.logger.ErrorContext(
+			request.Context(),
+			"create upstream request failed",
+			slog.String("error_kind", fmt.Sprintf("%T", err)),
+		)
 		http.Error(writer, "bad gateway", http.StatusBadGateway)
 		return
 	}
 	upstreamResponse, err := handler.client.Do(upstreamRequest)
 	if err != nil {
-		handler.logger.ErrorContext(request.Context(), "upstream request failed", slog.Any("err", err))
+		handler.logger.ErrorContext(
+			request.Context(),
+			"upstream request failed",
+			slog.String("error_kind", fmt.Sprintf("%T", err)),
+		)
 		http.Error(writer, "bad gateway", http.StatusBadGateway)
 		return
 	}
 
 	if eligible && upstreamResponse.StatusCode >= http.StatusOK && upstreamResponse.StatusCode < http.StatusMultipleChoices && isEventStream(upstreamResponse.Header) {
-		handler.copyStreamingResponse(writer, upstreamResponse, metadata.PerImageTokens())
+		handler.copyStreamingResponse(writer, upstreamResponse, observer)
 		return
 	}
 	defer handler.closeUpstreamResponse(request, upstreamResponse)
@@ -99,7 +109,7 @@ func (handler *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 	if isJSON(upstreamResponse.Header) {
-		handler.copyJSONResponse(writer, upstreamResponse, metadata.PerImageTokens())
+		handler.copyJSONResponse(writer, upstreamResponse, observer)
 		return
 	}
 	handler.copyRawResponse(writer, upstreamResponse)
@@ -109,12 +119,25 @@ func (handler *Handler) CloseIdleConnections() {
 	handler.client.CloseIdleConnections()
 }
 
-func (handler *Handler) requestMetadata(request *http.Request, body []byte) (gemini.RequestMetadata, bool) {
+func (handler *Handler) requestObserver(request *http.Request, body []byte) (filler.ResponseObserver, bool) {
+	selection, matched := handler.fillers.MatchRequest(request)
+	if !matched {
+		return nil, false
+	}
 	decoded, _, ok := decodeBody(body, request.Header.Get("Content-Encoding"), handler.config.MaxRequestBodyBytes)
 	if !ok {
-		return gemini.RequestMetadata{}, false
+		return nil, false
 	}
-	return gemini.InspectRequest(request.URL.Path, decoded)
+	parsed, err := selection.Filler.ParseRequest(request.Context(), selection.Match, decoded)
+	if err != nil {
+		return nil, false
+	}
+	observer, err := selection.Filler.NewResponseObserver(request.Context(), parsed)
+	if err != nil {
+		handler.logger.WarnContext(request.Context(), "create response observer failed", slog.Any("err", err))
+		return nil, false
+	}
+	return observer, true
 }
 
 func (handler *Handler) newUpstreamRequest(request *http.Request, body []byte) (*http.Request, error) {

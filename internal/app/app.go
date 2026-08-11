@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/config"
+	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/filler"
+	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/gemini"
 	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/obs"
 	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/proxy"
 )
@@ -22,7 +24,8 @@ func Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create logger: %w", err)
 	}
-	handler, err := proxy.New(serverConfig, logger)
+	registry := filler.NewRegistry(gemini.NewFillers()...)
+	handler, err := proxy.New(serverConfig, logger, registry)
 	if err != nil {
 		return fmt.Errorf("create proxy: %w", err)
 	}

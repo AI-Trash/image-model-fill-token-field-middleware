@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/gemini"
+	"github.com/AI-Trash/image-model-fill-token-field-middleware/internal/filler"
 )
 
 type sseTransformer struct {
@@ -17,8 +17,7 @@ type sseTransformer struct {
 	writer         io.Writer
 	flush          func() error
 	maxFrameBytes  int
-	perImageTokens int64
-	observer       *gemini.StreamObserver
+	observer       filler.ResponseObserver
 	pending        []byte
 	frame          bytes.Buffer
 	passingThrough bool
@@ -27,7 +26,7 @@ type sseTransformer struct {
 func (handler *Handler) copyStreamingResponse(
 	writer http.ResponseWriter,
 	response *http.Response,
-	perImageTokens int64,
+	observer filler.ResponseObserver,
 ) {
 	encoding, ok := parseContentEncoding(response.Header.Get("Content-Encoding"))
 	if !ok {
@@ -50,12 +49,11 @@ func (handler *Handler) copyStreamingResponse(
 		return
 	}
 	transformer := sseTransformer{
-		reader:         bufio.NewReaderSize(input, handler.config.MaxSSEEventBytes),
-		writer:         output,
-		flush:          streamFlusher(output, writer),
-		maxFrameBytes:  handler.config.MaxSSEEventBytes,
-		perImageTokens: perImageTokens,
-		observer:       gemini.NewStreamObserver(),
+		reader:        bufio.NewReaderSize(input, handler.config.MaxSSEEventBytes),
+		writer:        output,
+		flush:         streamFlusher(output, writer),
+		maxFrameBytes: handler.config.MaxSSEEventBytes,
+		observer:      observer,
 	}
 	if err := transformer.copy(); err != nil {
 		handler.logger.Warn("transform upstream stream failed", slog.Any("err", err))
@@ -156,8 +154,11 @@ func (transformer *sseTransformer) processFrame(frame []byte) error {
 		}
 		return transformer.write(frame)
 	}
-	transformer.observer.Observe(payload)
-	if gemini.HasUsageMetadata(payload) {
+	observation, err := transformer.observer.Observe(payload)
+	if err != nil {
+		return fmt.Errorf("observe SSE response: %w", err)
+	}
+	if observation.UsageBearing {
 		if err := transformer.writePending(false); err != nil {
 			return err
 		}
@@ -199,8 +200,8 @@ func (transformer *sseTransformer) rewriteTerminalUsage(frame []byte) []byte {
 	if !ok {
 		return frame
 	}
-	updated, changed := transformer.observer.AugmentTerminalUsage(payload, transformer.perImageTokens)
-	if !changed {
+	updated, changed, err := transformer.observer.FillMissing(payload)
+	if err != nil || !changed {
 		return frame
 	}
 	rewritten := make([]byte, 0, len(frame)-len(payload)+len(updated))
