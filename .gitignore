@@ -1,0 +1,10 @@
+bin/
+coverage.out
+*.test
+*.prof
+.idea/
+.vscode/
+.env
+.env.local
+*.pem
+*.key

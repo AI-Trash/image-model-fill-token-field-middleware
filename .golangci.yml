@@ -1,0 +1,19 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errcheck
+    - errorlint
+    - gofumpt
+    - gosec
+    - sloglint
+    - staticcheck
+
+formatters:
+  enable:
+    - gofumpt
