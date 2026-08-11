@@ -26,7 +26,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/ai-trash/image-model-fill-token-field-middleware
+          images: ghcr.io/ai-trash/image-token-filler
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=branch
