@@ -104,10 +104,10 @@ The expected request logs are:
 ```json
 {"level":"INFO","msg":"request eligibility evaluated","method":"POST","path":"/v1beta/models/gemini-3.1-flash-image:streamGenerateContent","eligible":true}
 {"level":"INFO","msg":"upstream response received","status":200,"content_type":"text/event-stream","eligible":true}
-{"level":"INFO","msg":"response fill completed","changed":true,"transport":"sse","usage_events":1}
+{"level":"INFO","msg":"response fill completed","changed":true,"transport":"sse","usage_events":1,"images_observed":1,"oversized_events":0}
 ```
 
-`eligible:false` means the method, path, or model did not match. `changed:false` means the response had no detectable image, no usable usage metadata, or already contained an `IMAGE` detail.
+`eligible:false` means the method, path, or model did not match. `changed:false` means the response had no detectable image, no usable usage metadata, or already contained an `IMAGE` detail. If `oversized_events` is positive and `images_observed` is zero, raise `MAX_SSE_EVENT_BYTES` above the largest encoded image event.
 
 ## Placement
 
@@ -143,7 +143,7 @@ This middleware never increases or recomputes `candidatesTokenCount`, `thoughtsT
 | `UPSTREAM_API_KEY` | empty | Optional fallback `x-goog-api-key`; never logged. |
 | `MAX_REQUEST_BODY_BYTES` | `33554432` | Maximum buffered request size. |
 | `MAX_RESPONSE_BODY_BYTES` | `67108864` | Maximum buffered non-stream response and decoded body size. |
-| `MAX_SSE_EVENT_BYTES` | `2097152` | Maximum buffered SSE event size. Larger events pass through. |
+| `MAX_SSE_EVENT_BYTES` | `67108864` | Maximum buffered SSE event size. Larger events pass through and increment `oversized_events`. |
 | `READ_HEADER_TIMEOUT` | `10s` | Inbound HTTP header timeout. |
 | `IDLE_TIMEOUT` | `2m` | Inbound and upstream idle timeout. |
 | `UPSTREAM_DIAL_TIMEOUT` | `10s` | Upstream dial/TLS timeout. |
