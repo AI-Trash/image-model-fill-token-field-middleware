@@ -126,6 +126,37 @@ func TestHandler_fills_last_usage_before_terminal_stop_without_usage(t *testing.
 	}
 }
 
+func TestHandler_fills_usage_when_image_event_exceeds_two_megabytes(t *testing.T) {
+	// Given
+	imageData := strings.Repeat("A", (3<<20)+1)
+	handler := handlerForUpstream(t, func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "text/event-stream")
+		_, err := fmt.Fprintf(
+			writer,
+			"data: {\"candidates\":[{\"content\":{\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":%q}}]}}]}\n\n"+
+				"data: {\"usageMetadata\":{\"candidatesTokenCount\":2000}}\n\n",
+			imageData,
+		)
+		if err != nil {
+			t.Errorf("write upstream stream: %v", err)
+		}
+	})
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/v1beta/models/gemini-3.1-flash-image:streamGenerateContent",
+		bytes.NewBufferString(`{"generationConfig":{"imageConfig":{"imageSize":"1K"}}}`),
+	)
+	recorder := httptest.NewRecorder()
+
+	// When
+	handler.ServeHTTP(recorder, request)
+
+	// Then
+	if got := terminalStreamImageTokens(t, recorder.Body.String()); got != 1120 {
+		t.Fatalf("IMAGE tokens for oversized event = %d, want 1120", got)
+	}
+}
+
 func terminalStreamImageTokens(t *testing.T, stream string) int64 {
 	t.Helper()
 	frames := strings.Split(stream, "\n\n")

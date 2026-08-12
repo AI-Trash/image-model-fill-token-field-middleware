@@ -13,16 +13,18 @@ import (
 )
 
 type sseTransformer struct {
-	reader         *bufio.Reader
-	writer         io.Writer
-	flush          func() error
-	maxFrameBytes  int
-	observer       filler.ResponseObserver
-	pending        []byte
-	frame          bytes.Buffer
-	passingThrough bool
-	changed        bool
-	usageEvents    int
+	reader          *bufio.Reader
+	writer          io.Writer
+	flush           func() error
+	maxFrameBytes   int
+	observer        filler.ResponseObserver
+	pending         []byte
+	frame           bytes.Buffer
+	passingThrough  bool
+	changed         bool
+	usageEvents     int
+	imagesObserved  int64
+	oversizedEvents int
 }
 
 func (handler *Handler) copyStreamingResponse(
@@ -65,6 +67,8 @@ func (handler *Handler) copyStreamingResponse(
 			slog.Bool("changed", transformer.changed),
 			slog.String("transport", "sse"),
 			slog.Int("usage_events", transformer.usageEvents),
+			slog.Int64("images_observed", transformer.imagesObserved),
+			slog.Int("oversized_events", transformer.oversizedEvents),
 		)
 	}
 	if err := closeOutput(); err != nil {
@@ -131,6 +135,7 @@ func (transformer *sseTransformer) handleLine(line []byte, complete bool) error 
 		return nil
 	}
 	if !complete || transformer.frame.Len()+len(line) > transformer.maxFrameBytes {
+		transformer.oversizedEvents++
 		if err := transformer.writePending(false); err != nil {
 			return err
 		}
@@ -167,6 +172,7 @@ func (transformer *sseTransformer) processFrame(frame []byte) error {
 	if err != nil {
 		return fmt.Errorf("observe SSE response: %w", err)
 	}
+	transformer.imagesObserved += observation.Images
 	if observation.UsageBearing {
 		transformer.usageEvents++
 		if err := transformer.writePending(false); err != nil {

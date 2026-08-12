@@ -16,6 +16,7 @@ type RequestContext interface {
 type ResponseObservation struct {
 	UsageBearing bool
 	Terminal     bool
+	Images       int64
 }
 
 type ResponseObserver interface {

@@ -59,24 +59,29 @@ func NewResponseObserver(perImageTokens int64) filler.ResponseObserver {
 	return responseObserver{stream: NewStreamObserver(perImageTokens)}
 }
 
-func (observer *StreamObserver) Observe(response []byte) {
+func (observer *StreamObserver) Observe(response []byte) int64 {
 	current := make(map[string]int)
+	var observed int64
 	for _, image := range imageParts(response) {
 		current[image.key]++
 	}
 	for key, occurrences := range current {
 		if occurrences > observer.seenImageOccurrences[key] {
-			observer.imageCount += int64(occurrences - observer.seenImageOccurrences[key])
+			delta := int64(occurrences - observer.seenImageOccurrences[key])
+			observer.imageCount += delta
+			observed += delta
 			observer.seenImageOccurrences[key] = occurrences
 		}
 	}
+	return observed
 }
 
 func (observer responseObserver) Observe(response []byte) (filler.ResponseObservation, error) {
-	observer.stream.Observe(response)
+	images := observer.stream.Observe(response)
 	return filler.ResponseObservation{
 		UsageBearing: usageMetadataPresent(response),
 		Terminal:     terminalResponse(response),
+		Images:       images,
 	}, nil
 }
 

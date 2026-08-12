@@ -33,7 +33,7 @@ func Default() Config {
 		UpstreamBaseURL:               defaultUpstreamBaseURL,
 		MaxRequestBodyBytes:           32 << 20,
 		MaxResponseBodyBytes:          64 << 20,
-		MaxSSEEventBytes:              2 << 20,
+		MaxSSEEventBytes:              64 << 20,
 		ReadHeaderTimeout:             10 * time.Second,
 		IdleTimeout:                   120 * time.Second,
 		UpstreamDialTimeout:           10 * time.Second,
