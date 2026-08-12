@@ -70,7 +70,8 @@ func (handler *Handler) copyJSONResponse(
 		handler.writeBufferedResponse(writer, response, body, false)
 		return
 	}
-	if _, err := observer.Observe(decoded); err != nil {
+	observation, err := observer.Observe(decoded)
+	if err != nil {
 		handler.logger.Warn("observe upstream response failed", slog.Any("err", err))
 		handler.writeBufferedResponse(writer, response, body, false)
 		return
@@ -82,7 +83,12 @@ func (handler *Handler) copyJSONResponse(
 		return
 	}
 	if !changed {
-		handler.logger.Info("response fill completed", slog.Bool("changed", false), slog.String("transport", "json"))
+		handler.logger.Info(
+			"response fill completed",
+			slog.Bool("changed", false),
+			slog.String("transport", "json"),
+			slog.Int64("images_observed", observation.Images),
+		)
 		handler.writeBufferedResponse(writer, response, body, false)
 		return
 	}
@@ -91,7 +97,12 @@ func (handler *Handler) copyJSONResponse(
 		handler.writeBufferedResponse(writer, response, body, false)
 		return
 	}
-	handler.logger.Info("response fill completed", slog.Bool("changed", true), slog.String("transport", "json"))
+	handler.logger.Info(
+		"response fill completed",
+		slog.Bool("changed", true),
+		slog.String("transport", "json"),
+		slog.Int64("images_observed", observation.Images),
+	)
 	handler.writeBufferedResponse(writer, response, encoded, true)
 }
 
