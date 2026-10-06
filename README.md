@@ -147,7 +147,7 @@ This middleware never increases or recomputes `candidatesTokenCount`, `thoughtsT
 | `READ_HEADER_TIMEOUT` | `10s` | Inbound HTTP header timeout. |
 | `IDLE_TIMEOUT` | `2m` | Inbound and upstream idle timeout. |
 | `UPSTREAM_DIAL_TIMEOUT` | `10s` | Upstream dial/TLS timeout. |
-| `UPSTREAM_RESPONSE_HEADER_TIMEOUT` | `30s` | Upstream response-header timeout. |
+| `UPSTREAM_RESPONSE_HEADER_TIMEOUT` | `60s` | Upstream response-header timeout. |
 | `SHUTDOWN_TIMEOUT` | `10s` | Graceful shutdown allowance. |
 | `LOG_LEVEL` | `info` | Structured JSON log level. |
 

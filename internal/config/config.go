@@ -37,7 +37,7 @@ func Default() Config {
 		ReadHeaderTimeout:             10 * time.Second,
 		IdleTimeout:                   120 * time.Second,
 		UpstreamDialTimeout:           10 * time.Second,
-		UpstreamResponseHeaderTimeout: 30 * time.Second,
+		UpstreamResponseHeaderTimeout: 60 * time.Second,
 		ShutdownTimeout:               10 * time.Second,
 		LogLevel:                      "info",
 	}
