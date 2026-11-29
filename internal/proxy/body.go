@@ -36,8 +36,25 @@ var hopHeaders = map[string]struct{}{
 func (handler *Handler) copyRawResponse(writer http.ResponseWriter, response *http.Response) {
 	writeResponseHeaders(writer.Header(), response.Header)
 	writer.WriteHeader(response.StatusCode)
-	if _, err := io.Copy(writer, response.Body); err != nil {
-		handler.logger.Warn("copy upstream response failed", slog.Any("err", err))
+	flusher, hasFlusher := writer.(http.Flusher)
+	buf := make([]byte, 32*1024)
+	for {
+		n, readErr := response.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := writer.Write(buf[:n]); writeErr != nil {
+				handler.logger.Warn("copy upstream response failed", slog.Any("err", writeErr))
+				return
+			}
+			if hasFlusher {
+				flusher.Flush()
+			}
+		}
+		if readErr != nil {
+			if readErr != io.EOF {
+				handler.logger.Warn("copy upstream response failed", slog.Any("err", readErr))
+			}
+			return
+		}
 	}
 }
 
